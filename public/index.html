@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Join the Common Room and chat live.">
+  <title>Common Room · General</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="workspace">
+    <aside class="sidebar" aria-label="Room information">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true"><i></i><i></i></span>
+        <span>Common Room</span>
+      </div>
+      <div class="room-nav">
+        <p class="eyebrow">Room</p>
+        <div class="room-name"><span aria-hidden="true">#</span> General</div>
+      </div>
+      <section class="presence" aria-labelledby="presence-title">
+        <h2 class="eyebrow" id="presence-title">In the room <span id="member-count" hidden></span></h2>
+        <p class="presence-note" id="presence-note">Join to see who's here.</p>
+        <ul id="members"></ul>
+      </section>
+      <div class="profile" id="profile" hidden>
+        <span id="profile-name"></span>
+        <button class="leave" id="leave" type="button">Leave room</button>
+      </div>
+    </aside>
+
+    <main class="chat" aria-labelledby="room-title">
+      <header class="chat-header">
+        <div class="room-heading">
+          <span class="room-tag" aria-hidden="true">#</span>
+          <div>
+            <h1 id="room-title">General</h1>
+            <p>The shared room for everyone.</p>
+          </div>
+        </div>
+        <span class="connection" id="connection" role="status" data-state="idle">Guest</span>
+      </header>
+
+      <section class="welcome" id="welcome" aria-labelledby="welcome-title">
+        <div class="welcome-card">
+          <div class="welcome-icon brand-icon" aria-hidden="true"><i></i><i></i></div>
+          <h2 id="welcome-title">Join the room</h2>
+          <p>Pick a display name to join the conversation.</p>
+          <form id="join-form">
+            <label for="name">Display name</label>
+            <input id="name" name="name" type="text" placeholder="e.g. Maya" maxlength="24"
+                   autocomplete="nickname" required>
+            <button class="primary" id="join" type="submit">Join chat</button>
+            <p class="error" id="join-error" role="alert"></p>
+          </form>
+        </div>
+      </section>
+
+      <section class="conversation" id="conversation" aria-label="Conversation" hidden>
+        <div class="transcript" id="transcript" tabindex="0" aria-label="Message history">
+          <div class="transcript-content">
+            <p class="empty" id="empty">No messages yet. Say hello to start the conversation.</p>
+            <ol class="messages" id="messages" role="log" aria-label="Chat messages"></ol>
+          </div>
+        </div>
+        <div class="compose">
+          <button class="new-messages" id="new-messages" type="button" hidden>Jump to latest</button>
+          <form id="message-form">
+            <label class="visually-hidden" for="message">Message General</label>
+            <input id="message" name="message" type="text" maxlength="1000" autocomplete="off"
+                   placeholder="Message # General" required>
+            <button class="primary" id="send" type="submit" disabled>Send</button>
+          </form>
+          <p class="error" id="message-error" role="alert"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
