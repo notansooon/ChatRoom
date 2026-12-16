@@ -3,20 +3,23 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
+import { FILE_LIMIT, starterFiles, validCode, validFileName } from './room-files.js';
 
 const assets = new Map([
-  ['/', ['index.html', 'text/html; charset=utf-8']],
-  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
-  ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
+  ['/', ['./public/index.html', 'text/html; charset=utf-8']],
+  ['/app.js', ['./dist/app.js', 'text/javascript; charset=utf-8']],
+  ['/styles.css', ['./public/styles.css', 'text/css; charset=utf-8']],
 ]);
 
 const HISTORY_LIMIT = 50;
 const MAX_MESSAGE_LENGTH = 1000;
 
-export function createChatServer() {
-  const history = [];
+export function createChatServer({ recentMessages = [] } = {}) {
+  const history = recentMessages.slice(-HISTORY_LIMIT);
   const members = new Map();
-  const sockets = new WebSocketServer({ noServer: true, maxPayload: 8192 });
+  const workspaceId = randomUUID();
+  const files = new Map(starterFiles.map((file) => [file.name, file]));
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
 
   const server = createServer(async (request, response) => {
     const asset = assets.get(request.url.split('?')[0]);
@@ -31,7 +34,7 @@ export function createChatServer() {
 
     try {
       const [file, contentType] = asset;
-      const contents = await readFile(new URL(`./public/${file}`, import.meta.url));
+      const contents = await readFile(new URL(file, import.meta.url));
       response.writeHead(200, {
         'Content-Type': contentType,
         'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
@@ -58,7 +61,7 @@ export function createChatServer() {
 
   function send(client, event) {
     if (client.readyState !== WebSocket.OPEN) return;
-    if (client.bufferedAmount > 256 * 1024) {
+    if (client.bufferedAmount > 4 * 1024 * 1024) {
       client.terminate();
       return;
     }
@@ -73,6 +76,43 @@ export function createChatServer() {
     broadcast({ type: 'presence', members: [...members.values()] });
   }
 
+  function importFiles(client, incoming) {
+    const names = new Set(files.keys());
+    if (!Array.isArray(incoming) || incoming.length < 1 || incoming.length + names.size > FILE_LIMIT) {
+      send(client, { type: 'workspace:error', message: `The room can hold up to ${FILE_LIMIT} files.` });
+      return;
+    }
+    for (const file of incoming) {
+      if (!validFileName(file?.name) || !validCode(file?.text)) {
+        send(client, { type: 'workspace:error', message: 'Choose UTF-8 text files up to 32 KB each.' });
+        return;
+      }
+      if (names.has(file.name)) {
+        send(client, { type: 'workspace:error', message: `${file.name} is already in the room.` });
+        return;
+      }
+      names.add(file.name);
+    }
+    const added = incoming.map(({ name, text }) => ({ name, text: text.replace(/\r\n?/g, '\n'), version: 0 }));
+    for (const file of added) files.set(file.name, file);
+    broadcast({ type: 'file:imported', files: added, memberId: members.get(client).id });
+  }
+
+  function editFile(client, event, member) {
+    const file = files.get(event.name);
+    if (!file || !validCode(event.text)) {
+      send(client, { type: 'workspace:error', name: event.name, message: 'Edits must be text and fit within 32 KB.' });
+      return;
+    }
+    if (event.version !== file.version) {
+      send(client, { type: 'file:conflict', file });
+      return;
+    }
+    const updated = { ...file, text: event.text.replace(/\r\n?/g, '\n'), version: file.version + 1 };
+    files.set(file.name, updated);
+    broadcast({ type: 'file:updated', file: updated, memberId: member.id, memberName: member.name });
+  }
+
   function handleEvent(client, event) {
     if (event?.type === 'join' && !members.has(client)) {
       const name = typeof event.name === 'string' ? event.name.trim() : '';
@@ -82,14 +122,21 @@ export function createChatServer() {
       }
       const member = { id: randomUUID(), name };
       members.set(client, member);
-      send(client, { type: 'joined', member, history });
+      send(client, { type: 'joined', member, history, workspace: { id: workspaceId, files: [...files.values()] } });
       broadcastPresence();
       return;
     }
 
     const member = members.get(client);
-    if (event?.type !== 'message' || !member) {
+    if (!member) {
       send(client, { type: 'error', message: 'Join the room before sending messages.' });
+      return;
+    }
+
+    if (event.type === 'file:import') return importFiles(client, event.files);
+    if (event.type === 'file:edit') return editFile(client, event, member);
+    if (event.type !== 'message') {
+      send(client, { type: 'error', message: 'Invalid chat event.' });
       return;
     }
 
@@ -100,6 +147,14 @@ export function createChatServer() {
     }
 
     const message = { id: randomUUID(), member, body, time: Date.now() };
+    if (event.reference != null) {
+      const { file, line } = event.reference;
+      if (!files.has(file) || !Number.isInteger(line) || line < 1 || line > 32769) {
+        send(client, { type: 'error', message: 'Choose a line from a shared file.' });
+        return;
+      }
+      message.reference = { file, line };
+    }
     history.push(message);
     if (history.length > HISTORY_LIMIT) history.shift();
     broadcast({ type: 'message', message });
